@@ -74,11 +74,17 @@ from telebot.types import InlineKeyboardMarkup as K, InlineKeyboardButton as B
 import tg_bot.CBT as CBT
 
 NAME = 'Rental Steam Service'
-VERSION = '1.2.2'
+VERSION = '1.2.4'
 DESCRIPTION = 'чичес'
 CREDITS = '@tinechelovec'
 UUID = 'c496f874-3f3c-4d08-a53a-ae8b94f8de73'
 SETTINGS_PAGE = False
+
+RENT_GUARD_CMD = '!арендокод'
+RENT_CREDS_CMD = '!арендоданные'
+RENT_STATUS_CMD = '!арендосрок'
+RENT_EXTEND_CMD = '!арендопродлить'
+RENT_RETRY_CMD = '!арендоповтор'
 
 CREATOR_URL = 'https://t.me/tinechelovec'
 INSTRUCTION_URL = 'https://teletype.in/@tinechelovec/Rental-Steam-Service'
@@ -178,6 +184,8 @@ _MAINT_STOP = threading.Event()
 _LAST_GUARD = {}
 _LAST_GUARD_LOCK = threading.RLock()
 _GUARD_RENTAL_LOCKS = {}
+_ORDER_DELIVERY_LOCKS = {}
+_ORDER_DELIVERY_LOCKS_LOCK = threading.RLock()
 _LAST_COMMAND_REPLY = {}
 _PAYMENT_REJECTION_LOG = {}
 _PAYMENT_REJECTION_LOG_LOCK = threading.RLock()
@@ -467,15 +475,15 @@ def _default_templates():
         'extend_success': '✅ Продлено на {duration}. До: {ends_at}',
         'extend_failed': '⚠️ Продление не выполнено. {reason}',
         'extension_disabled': 'Продление сейчас выключено.',
-        'extend_usage': 'Напишите !продлить_ЗАКАЗ или !продлить_ЛОГИН.',
+        'extend_usage': 'Напишите !арендопродлить_ЗАКАЗ или !арендопродлить_ЛОГИН.',
         'extension_existing': '🔗 Лот для продления уже создан:\n{url}',
         'extension_create_failed': '⚠️ Не удалось создать лот продления. {reason}',
         'extension_expired': '⌛ Временный лот истёк. Отправьте команду продления ещё раз.',
         'no_active_rental': 'Не нашёл активную аренду по этим данным.',
         'rental_expired': 'Срок этой аренды уже закончился.',
-        'bad_guard_command': 'Формат: !код_ЛОГИН',
-        'bad_status_command': 'Формат: !срок_ЗАКАЗ или !срок_ЛОГИН',
-        'bad_credentials_command': 'Формат: !данные_ЗАКАЗ',
+        'bad_guard_command': 'Формат: !арендокод_ЛОГИН',
+        'bad_status_command': 'Формат: !арендосрок_ЗАКАЗ или !арендосрок_ЛОГИН',
+        'bad_credentials_command': 'Формат: !арендоданные_ЗАКАЗ',
     }
 
 _LEGACY_TEMPLATES_V5 = {'review_gift_offer': '🎁 За отзыв любой оценки по этому заказу — +{duration} к аренде бесплатно. Оставьте отзыв, пока аренда активна: подарок будет выдан автоматически после проверки.', 'review_gift_success': '🎁 Спасибо за отзыв! Аренда {game} продлена бесплатно на {duration}.\nНовый срок: {ends_at}', 'rent_success': '✅ Аренда успешно активирована!\n\n🎮 Игра: {game}\n⏱ Срок: {duration}\n📅 Аренда до: {ends_at}\n\n🔐 Данные для входа\nЛогин: {login}\nПароль: {password}\n\n📌 Команды для этой аренды\n🛡 Steam Guard: {guard_command}\n⏱ Проверить срок: {status_command}\n➕ Продлить: {extend_command}', 'rent_failed': '⚠️ Автовыдача аренды пока не выполнена.\nПричина: {reason}\nЗаказ сохранён. При временной ошибке возможен автоматический повтор; если результат списания неизвестен, потребуется проверка продавцом.', 'credentials': '🔐 Данные для входа\nЛогин: {login}\nПароль: {password}\n\n📌 Команды для этой аренды\n🛡 Steam Guard: {guard_command}\n⏱ Проверить срок: {status_command}\n➕ Продлить: {extend_command}', 'credentials_pending': '⏳ Аренда {game} уже активирована. Получаю данные аккаунта у провайдера.\nКак только логин и пароль будут готовы, я пришлю их автоматически.\nПовторно оплачивать заказ не нужно.', 'credentials_failed': '⚠️ Не удалось получить данные аккаунта: {reason}', 'guard': '🔐 Steam Guard код: {code}\n\nИспользуйте код сразу.', 'guard_wait': '⏳ Guard-код запрашивался недавно. Повторите через {seconds} сек.', 'guard_failed': '⚠️ Не удалось получить Steam Guard: {reason}', 'status': '🎮 {game}\nСтатус: {status}\nЗакончится: {ends_at}\nОсталось: {remaining}', 'status_failed': '⚠️ Не удалось проверить срок аренды: {reason}', 'extend_choose': '➕ Выберите срок продления для {game}:\n\n{cmd1}\n{cmd24}\n{cmd168}', 'extend_offer': '🕒 Продление для {game}\nСрок: +{duration}\nЦена: {price} ₽\n\nЛот действует {ttl_minutes} мин.:\n{url}', 'extend_success': '✅ Аренда {game} продлена на {duration}.\nНовый срок: {ends_at}', 'extend_failed': '⚠️ Продление пока не выполнено. Причина: {reason}', 'extension_disabled': 'Продление сейчас отключено продавцом.', 'extend_usage': 'Формат: !продлить_ЗАКАЗ или !продлить_ЛОГИН.', 'extension_existing': 'У вас уже есть активный лот продления:\n{url}', 'extension_create_failed': '⚠️ Не удалось создать лот продления: {reason}', 'extension_expired': '🗑 Лот продления истёк и удалён. Создайте новый командой !продлить_ЗАКАЗ.', 'no_active_rental': 'Не нашёл актуальную аренду для указанных данных.', 'rental_expired': 'Эта аренда уже закончилась. Доступ к аккаунту больше не относится к этому заказу.', 'bad_guard_command': 'Формат: !код_ЛОГИН', 'bad_status_command': 'Формат: !срок_ЗАКАЗ или !срок_ЛОГИН', 'bad_credentials_command': 'Формат: !данные_ЗАКАЗ'}
@@ -509,10 +517,10 @@ def _default_cfg():
         'extension_temporary_enabled': True,
         'extension_ttl_sec': 1200,
         'guard_cooldown_sec': DEFAULT_GUARD_COOLDOWN,
-        'guard_command': '!код',
-        'credentials_command': '!данные',
-        'status_command': '!срок',
-        'extend_command': '!продлить',
+        'guard_command': RENT_GUARD_CMD,
+        'credentials_command': RENT_CREDS_CMD,
+        'status_command': RENT_STATUS_CMD,
+        'extend_command': RENT_EXTEND_CMD,
         'templates': _default_templates(),
         'price_notifications': True,
         'stock_notifications': True,
@@ -613,10 +621,10 @@ def _sanitize_cfg(raw):
 
     cfg['extension_ttl_sec'] = 1200
     cfg['guard_cooldown_sec'] = _as_int(cfg.get('guard_cooldown_sec'), DEFAULT_GUARD_COOLDOWN, 10, 600)
-    cfg['guard_command'] = '!код'
-    cfg['credentials_command'] = '!данные'
-    cfg['status_command'] = '!срок'
-    cfg['extend_command'] = '!продлить'
+    cfg['guard_command'] = RENT_GUARD_CMD
+    cfg['credentials_command'] = RENT_CREDS_CMD
+    cfg['status_command'] = RENT_STATUS_CMD
+    cfg['extend_command'] = RENT_EXTEND_CMD
     templates = _default_templates()
     legacy_template_defaults = {
         'rent_success': (
@@ -952,6 +960,67 @@ def _safe_api_error_message(error):
         return f'{code}: {text}'.strip(': ')
     return str(error)
 
+def _base_order_id(order_id):
+    clean = str(order_id or '').strip().lstrip('#')
+    if '#' in clean:
+        clean = clean.split('#', 1)[0].strip()
+    return clean
+
+def _order_unit_key(order_id, unit_index=1):
+    base = _base_order_id(order_id)
+    idx = max(1, _as_int(unit_index, 1, 1))
+    return base if idx == 1 else f'{base}#{idx}'
+
+def _order_delivery_lock(key):
+    k = str(key or '')
+    with _ORDER_DELIVERY_LOCKS_LOCK:
+        lock = _ORDER_DELIVERY_LOCKS.get(k)
+        if lock is None:
+            if len(_ORDER_DELIVERY_LOCKS) > 2000:
+                _ORDER_DELIVERY_LOCKS.clear()
+            lock = threading.RLock()
+            _ORDER_DELIVERY_LOCKS[k] = lock
+        return lock
+
+def _extract_min_hours_from_error(error):
+    text = str(error or '')
+    if not text:
+        return None
+    patterns = (
+        r'\bmin(?:imum)?\s*(?:rental\s*)?(?:duration\s*(?:is\s*)?)?(\d{1,4})\s*(?:h|hr|hrs|hour|hours)\b',
+        r'\b(?:at\s+least|must\s+be\s*(?:>=|at\s+least))\s*(\d{1,4})\s*(?:h|hr|hrs|hour|hours)\b',
+        r'минимум\s*(\d{1,4})\s*(?:ч|час|часа|часов)\b',
+        r'минимальн\w*\s*(?:срок|длительность)\D{0,20}(\d{1,4})\s*(?:ч|час|часа|часов)\b',
+    )
+    for pat in patterns:
+        m = re.search(pat, text, re.I)
+        if m:
+            val = _as_int(m.group(1), 0, 1)
+            if val > 0:
+                return val
+    return None
+
+def _product_min_hours(product):
+    if not isinstance(product, dict):
+        return 0
+    for key in ('min_hours', 'minHours', 'min_duration_hours', 'minDurationHours',
+                'minimum_hours', 'minimumHours', 'min_rent_hours', 'minRentHours'):
+        val = product.get(key)
+        if val not in (None, ''):
+            n = _as_int(val, 0, 0)
+            if n > 0:
+                return n
+    raw = product.get('raw') if isinstance(product.get('raw'), dict) else None
+    if raw:
+        for key in ('min_hours', 'minHours', 'min_duration_hours', 'minDurationHours',
+                    'minimum_hours', 'minimumHours', 'min_rent_hours', 'minRentHours'):
+            val = raw.get(key)
+            if val not in (None, ''):
+                n = _as_int(val, 0, 0)
+                if n > 0:
+                    return n
+    return 0
+
 def _buyer_error_message(error):
     code = str(getattr(error, 'code', '') or '').upper()
     friendly = {
@@ -969,11 +1038,16 @@ def _buyer_error_message(error):
         'INVALID_RESPONSE': 'Сервис временно не отвечает. Попробуйте позже.',
         'NO_API_KEY': 'Автовыдача временно недоступна.',
         'PAYMENT_UNCERTAIN': 'Нужна проверка заказа продавцом.',
+        'MIN_DURATION': 'Выбранный срок аренды временно недоступен. Напишите продавцу — он поможет с заказом.',
+        'INVALID_DURATION': 'Выбранный срок аренды временно недоступен. Напишите продавцу — он поможет с заказом.',
     }
     if code in friendly:
         return friendly[code]
+    min_h = _extract_min_hours_from_error(error)
+    if min_h:
+        return 'Выбранный срок аренды временно недоступен. Напишите продавцу — он поможет с заказом.'
     text = str(error or '').strip()
-    text = re.sub(r'\b(?:SteamSMM|Kosell|Muvsell)\s*:\s*', '', text, flags=re.I)
+    text = re.sub(r'\b(?:SteamSMM|Kosell|Muvsell|TDUgame)\s*:\s*', '', text, flags=re.I)
     text = re.sub(r'^\s*[A-Z][A-Z0-9_ -]{2,40}:\s*', '', text)
     text = re.sub(r'HTTP\s+\d{3}[: ]*', '', text, flags=re.I)
     text = re.sub(r'\s+', ' ', text).strip(' .:')
@@ -1482,8 +1556,13 @@ def _external_rental(provider, data):
                 result['login'] = acc.get('login')
             if acc.get('password'):
                 result['password'] = acc.get('password')
-    if result.get('status') == 'completed':
-        result['status'] = 'ended'
+    raw_status = str(result.get('status') or '').strip().lower()
+    if raw_status in {'completed', 'paid', 'ready', 'delivered'}:
+        ends_ts = _parse_iso_ts(result.get('ends_at'))
+        if ends_ts is not None and ends_ts <= time.time():
+            result['status'] = 'ended'
+        else:
+            result['status'] = 'active'
     return result
 
 def _muv_product(cfg, product_id, force=False):
@@ -1990,6 +2069,8 @@ def _api_calculate_price(cfg, product_id, hours):
                     _MUVSELL_QUOTE_CACHE[qkey] = (time.time(), val)
                 return {'total_cost': val}
         except SteamSMMError as exc:
+            if _extract_min_hours_from_error(exc):
+                raise
             hourly = _as_float(prod.get('price_per_hour') or prod.get('pricePerHourRub'), 0.0)
             if exc.status == 400 and hourly > 0:
                 val = round(hourly * hours_i, 2)
@@ -2038,8 +2119,16 @@ def _api_status(cfg, rental_id):
     if provider == 'kosell':
         raw = _external_request(cfg, 'GET', '/rental/active')
         rows = raw if isinstance(raw, list) else (raw.get('rentals') or raw.get('data') or [] if isinstance(raw, dict) else [])
+        target_rid = str(rental_id).strip()
         for row in rows:
-            if isinstance(row, dict) and str(row.get('rental_uid')) == str(rental_id):
+            if not isinstance(row, dict):
+                continue
+            cand_ids = {
+                str(row.get(k) or '').strip()
+                for k in ('rental_uid', 'rental_id', 'uid', 'id')
+                if row.get(k) not in (None, '')
+            }
+            if target_rid in cand_ids:
                 return _external_rental(provider, row)
         try:
             delivery = _external_request(cfg, 'GET', f'/rental/delivery/{_rental_path_id(rental_id)}')
@@ -2079,7 +2168,12 @@ def _api_guard(cfg, rental_id, expected_login=''):
                 low = str(expected_login).strip().casefold()
                 chosen = next((c for c in codes if isinstance(c, dict) and str(c.get('login') or '').strip().casefold() == low), None)
             if chosen is None:
-                chosen = next((c for c in codes if isinstance(c, dict) and (c.get('code') or c.get('guard_code'))), None)
+                candidates = [c for c in codes if isinstance(c, dict) and (c.get('code') or c.get('guard_code'))]
+                if expected_login and len(candidates) > 1:
+                    raise SteamSMMError('Код для нужного Steam-логина не найден.', code='GUARD_UNAVAILABLE')
+                if expected_login and candidates and candidates[0].get('login') and str(candidates[0].get('login')).strip().casefold() != str(expected_login).strip().casefold():
+                    raise SteamSMMError('Код относится к другому Steam-логину.', code='GUARD_UNAVAILABLE')
+                chosen = candidates[0] if candidates else None
             if not chosen or not (chosen.get('code') or chosen.get('guard_code')):
                 raise SteamSMMError('Steam Guard пока не доступен.', code='GUARD_UNAVAILABLE')
             ttl = _as_int(chosen.get('expiresIn'), 30)
@@ -2775,6 +2869,11 @@ def _notify_admin(text, cfg=None, kind='general', owner_key=None):
     except Exception:
         pass
 
+def _job_running(key):
+    with _JOBS_LOCK:
+        current = _JOBS.get(str(key))
+        return current is not None and not current.done()
+
 def _schedule(key, fn, *args, **kwargs):
     with _JOBS_LOCK:
         current = _JOBS.get(str(key))
@@ -2915,6 +3014,17 @@ def _is_buyer_message(cardinal, event):
         return False
     return True
 
+def _is_seller_message(cardinal, event):
+    account = getattr(cardinal, 'account', None)
+    account_id = _order_field(account, 'id')
+    author_id = _event_author_id(event)
+    if account_id not in (None, '') and author_id not in (None, ''):
+        if str(account_id) == str(author_id):
+            return True
+    seller_name = _norm_username(_order_field(account, 'username'))
+    author_name = _norm_username(_event_author(event))
+    return bool(seller_name and author_name and seller_name == author_name)
+
 def _lot_raw_fields(fields):
     if fields is None:
         return None
@@ -2944,7 +3054,17 @@ def _funpay_save_error(response):
             data = None
     if isinstance(data, dict):
         if data.get('error') or data.get('errors'):
-            return str(data.get('error') or data.get('errors'))[:500]
+            parts = []
+            for row in data.get('errors') or []:
+                if isinstance(row, (list, tuple)) and len(row) >= 2:
+                    parts.append(f'{row[0]}: {row[1]}')
+                elif isinstance(row, dict):
+                    parts.extend(f'{key}: {val}' for key, val in row.items())
+                elif row:
+                    parts.append(str(row))
+            if data.get('error'):
+                parts.insert(0, str(data['error']))
+            return '; '.join(dict.fromkeys(parts))[:500] if parts else 'FunPay отклонил заполнение формы лота'
         if data.get('success') is False or data.get('ok') is False or data.get('saved') is False:
             return str(data)[:500]
         redirect = str(data.get('url') or data.get('redirect') or '')
@@ -3680,11 +3800,16 @@ def _create_extension_lot(cardinal, rental_record, hours, requested_by='buyer'):
     if not node_id:
         raise RuntimeError('Не удалось определить категорию исходного лота.')
     before_ids = _subcategory_lot_ids(cardinal, node_id)
-    _, payload = _lot_payload(source_fields, account, target=True)
+    try:
+        payload = _full_lot_payload(account, source_lot_id, enabled=True)
+    except Exception as exc:
+        logger.warning('LOT %s: полная форма недоступна (%s); использую поля FunPayAPI.',
+                       source_lot_id, type(exc).__name__)
+        _, payload = _lot_payload(source_fields, account, target=True)
     marker = 'AREXT-' + hashlib.sha1(f'{rental_record.get("order_id")}:{hours}:{time.time_ns()}'.encode()).hexdigest()[:8].upper()
     payload['offer_id'] = '0'
     payload['node_id'] = str(node_id)
-    payload['location'] = ''
+    payload['location'] = LOT_SAVE_LOCATION
     payload['deleted'] = ''
     payload['active'] = 'on'
     payload['deactivate_after_sale'] = 'on'
@@ -3695,9 +3820,14 @@ def _create_extension_lot(cardinal, rental_record, hours, requested_by='buyer'):
     payload['fields[summary][ru]'] = ext_title_ru
     if 'fields[summary][en]' in payload:
         payload['fields[summary][en]'] = ext_title_en
-    payload['fields[payment_msg][ru]'] = ''
+    payload['fields[payment_msg][ru]'] = (
+        f'Спасибо за покупку! Продление {marker}. '
+        'Срок аренды будет обновлён автоматически после подтверждения оплаты.'
+    )
     if 'fields[payment_msg][en]' in payload:
-        payload['fields[payment_msg][en]'] = ''
+        payload['fields[payment_msg][en]'] = (
+            f'Thank you! Rental extension {marker} is applied after payment confirmation.'
+        )
     payload['fields[desc][ru]'] = (
         f'Персональное продление аренды на {_format_duration(hours)}. ' +
         (f'Временный лот, действует не более 20 минут. Код: {marker}.'
@@ -4035,6 +4165,102 @@ def _order_price_candidates(order, event=None):
                     values.append(value)
     return values
 
+def _order_quantity(order, event=None, extra_text=''):
+    nested_order = _order_field(event, 'order') if event is not None else None
+    for obj in (order, nested_order, event):
+        if obj is None:
+            continue
+        for attr in ('amount', 'quantity', 'count', 'qty'):
+            raw = _order_field(obj, attr)
+            if raw in (None, '') or isinstance(raw, bool):
+                continue
+            n = _as_int(raw, 0, 0)
+            if n > 0:
+                return max(1, min(50, n))
+    for text in _order_text_candidates(order, event, extra_text):
+        m = re.search(r'(?:^|[,\s(])(\d{1,2})\s*шт\.?(?:\s|$|[).,;!])', str(text or ''), re.I)
+        if m:
+            n = _as_int(m.group(1), 0, 1, 50)
+            if n > 0:
+                return n
+    return 1
+
+def _order_subcategory_id(order, event=None):
+    nested_order = _order_field(event, 'order') if event is not None else None
+    for obj in (order, nested_order, event):
+        if obj is None:
+            continue
+        for attr in ('subcategory_id', 'node_id'):
+            val = _as_int(_order_field(obj, attr), 0, 0)
+            if val > 0:
+                return val
+        sub = _order_field(obj, 'subcategory')
+        if sub is not None:
+            val = _as_int(_order_field(sub, 'id'), 0, 0)
+            if val > 0:
+                return val
+    return 0
+
+def _lot_node_id(cardinal, lot_id, *, allow_fetch=True):
+    cached = _lot_fields_cached(lot_id)
+    if cached is None and allow_fetch and cardinal is not None and getattr(cardinal, 'account', None) is not None:
+        try:
+            _get_lot_fields_ready(cardinal.account, int(lot_id))
+        except Exception:
+            pass
+        cached = _lot_fields_cached(lot_id, max_age=0)
+    if cached is not None:
+        return _as_int(cached.get('node_id'), 0, 0)
+    return 0
+
+def _lot_compatible_with_order(cardinal, lot, order, combined_norm, *, allow_fetch=True):
+    if not isinstance(lot, dict):
+        return False
+    lot_id = _as_int(lot.get('lot_id'), 0, 1)
+    if not lot_id:
+        return False
+    order_node = _order_subcategory_id(order)
+    if order_node > 0 and cardinal is not None:
+        lot_node = _lot_node_id(cardinal, lot_id, allow_fetch=allow_fetch)
+        if lot_node > 0 and lot_node != order_node:
+            return False
+    norm = str(combined_norm or '')
+    if any(tok in norm for tok in ('оффлайн активац', 'офлайн активац', 'offline activat')):
+        lot_texts = ' '.join(_normalize_order_text(x) for x in _funpay_lot_text(cardinal, lot_id, allow_fetch=allow_fetch))
+        if not any(tok in lot_texts for tok in ('оффлайн', 'офлайн', 'offline')):
+            return False
+    return True
+
+def _lot_title_matches_order(cardinal, lot, combined_norm, *, allow_fetch=True):
+    if cardinal is None or not isinstance(lot, dict):
+        return False, False
+    lot_id = _as_int(lot.get('lot_id'), 0, 1)
+    if not lot_id:
+        return False, False
+    product = _normalize_order_text(lot.get('product_name'))
+    product_tokens = set(product.split()) if product else set()
+    summaries = [_normalize_order_text(s) for s in _funpay_lot_summaries(cardinal, lot_id, allow_fetch=allow_fetch)]
+    summaries = [s for s in summaries if s]
+    all_texts = [_normalize_order_text(t) for t in _funpay_lot_text(cardinal, lot_id, allow_fetch=allow_fetch)]
+    all_texts = [t for t in all_texts if t]
+    has_texts = bool(summaries or all_texts)
+    if not has_texts or not combined_norm:
+        return False, has_texts
+    for s in summaries:
+        if len(s) >= 6 and s in combined_norm:
+            return True, True
+    for t in all_texts:
+        if len(t) >= 12 and t != product and t in combined_norm:
+            return True, True
+    order_tokens = set(combined_norm.split())
+    for s in summaries:
+        sig_tokens = [tok for tok in set(s.split()) if len(tok) >= 3 and tok not in product_tokens]
+        if len(sig_tokens) >= 2:
+            matched_cnt = sum(1 for tok in sig_tokens if tok in order_tokens)
+            if matched_cnt >= 2 and (matched_cnt / len(sig_tokens)) >= 0.6:
+                return True, True
+    return False, True
+
 def _flatten_match_values(value):
     result = []
     if value is None or isinstance(value, bool):
@@ -4113,11 +4339,15 @@ def _unique_configured_lot_by_order_details(cardinal, order, event, candidates):
         live_prices[int(item['lot_id'])] = expected
         price_diag.append((int(item['lot_id']), expected))
 
+    order_qty = _order_quantity(order, event)
     for order_price in prices:
+        unit_prices = {order_price}
+        if order_qty > 1:
+            unit_prices.add(round(order_price / order_qty, 2))
         price_matches = [
             item for item in candidates
             if live_prices.get(int(item['lot_id']), 0.0) > 0
-            and abs(live_prices[int(item['lot_id'])] - order_price) <= 0.02
+            and any(abs(live_prices[int(item['lot_id'])] - up) <= 0.02 for up in unit_prices)
         ]
         if len(price_matches) == 1:
             chosen = price_matches[0]
@@ -4174,6 +4404,8 @@ def _lot_by_event(cfg, order, event, cardinal=None, extra_text=''):
     lot_ids = set(_order_lot_ids(order, event)) | _candidate_ids_from_html(order, event)
     for item in configured:
         if int(item['lot_id']) in lot_ids:
+            logger.info('LOT %s сопоставлен по точному lot_id из заказа/события FunPay.',
+                        int(item['lot_id']))
             return item
     if lot_ids:
         return None
@@ -4183,10 +4415,19 @@ def _lot_by_event(cfg, order, event, cardinal=None, extra_text=''):
     if not normalized_blob:
         return None
 
+    compatible = [
+        item for item in configured
+        if _lot_compatible_with_order(cardinal, item, order, normalized_blob, allow_fetch=(len(configured) <= 12))
+    ]
+    if not compatible:
+        logger.info('Заказ пропущен при сопоставлении LOT: несовместимая подкатегория или не-арендный товар · text=%s',
+                    _compact_error(normalized_blob, 160))
+        return None
+
     paid_hint = _normalize_order_text(_paid_order_product_hint(texts))
     if paid_hint:
         hint_matches = []
-        for item in configured:
+        for item in compatible:
             product = _normalize_order_text(item.get('product_name'))
             if product and len(product) >= 3 and (product in paid_hint or paid_hint in product):
                 hint_matches.append(item)
@@ -4203,7 +4444,7 @@ def _lot_by_event(cfg, order, event, cardinal=None, extra_text=''):
                            paid_hint, [int(x.get('lot_id') or 0) for x in hint_matches])
 
     product_matches = []
-    for item in configured:
+    for item in compatible:
         product = _normalize_order_text(item.get('product_name'))
         if product and len(product) >= 3 and product in normalized_blob:
             product_matches.append(item)
@@ -4223,7 +4464,7 @@ def _lot_by_event(cfg, order, event, cardinal=None, extra_text=''):
         )
         logger.info(
             'Rental LOT match debug · configured=%s · product_matches=%s · order_prices=%s · text=%s',
-            [(int(x.get('lot_id') or 0), str(x.get('product_name') or '')) for x in configured[:12]],
+            [(int(x.get('lot_id') or 0), str(x.get('product_name') or '')) for x in compatible[:12]],
             [int(x.get('lot_id') or 0) for x in product_matches],
             _order_price_candidates(order, event),
             _compact_error(normalized_blob, 220)
@@ -4231,9 +4472,9 @@ def _lot_by_event(cfg, order, event, cardinal=None, extra_text=''):
         return None
 
     if cardinal is not None:
-        allow_fetch = len(configured) <= 10
+        allow_fetch = len(compatible) <= 10
         scored = []
-        for item in configured:
+        for item in compatible:
             score = _lot_match_score(cardinal, item, normalized_blob, allow_fetch=allow_fetch)
             if score > 0:
                 scored.append((score, int(item['lot_id']), item))
@@ -4263,15 +4504,16 @@ def _lot_by_event(cfg, order, event, cardinal=None, extra_text=''):
     return None
 
 def _resolve_full_order(cardinal, order_id, fallback=None):
-    if not order_id or not getattr(cardinal, 'account', None):
+    base_oid = _base_order_id(order_id)
+    if not base_oid or not getattr(cardinal, 'account', None):
         return fallback
     getter = getattr(cardinal.account, 'get_order', None)
     if not callable(getter):
         return fallback
     try:
-        return getter(str(order_id).lstrip('#')) or fallback
+        return getter(base_oid) or fallback
     except Exception as e:
-        logger.debug('get_order(%s) fallback: %s', order_id, _compact_error(e))
+        logger.debug('get_order(%s) fallback: %s', base_oid, _compact_error(e))
         return fallback
 
 def _resolve_order_chat_id(cardinal, event, order, order_id=''):
@@ -4333,14 +4575,18 @@ def _rent_success_message(cfg, record, credentials):
         duration=_format_duration(record.get('duration_hours') or 0),
         ends_at=_fmt_dt(record.get('ends_at')),
         login=login or '—', password=password or '—',
-        guard_command=(f'!код_{login_id}' if login_id else 'после получения логина'),
-        credentials_command=f'!данные_{order_id}',
-        status_command=f'!срок_{order_id}',
-        extend_command=f'!продлить_{order_id}',
+        guard_command=(f'{RENT_GUARD_CMD}_{order_id}' if order_id else 'после получения номера заказа'),
+        credentials_command=f'{RENT_CREDS_CMD}_{order_id}',
+        status_command=f'{RENT_STATUS_CMD}_{order_id}',
+        extend_command=f'{RENT_EXTEND_CMD}_{order_id}',
         order_id=order_id, rental_id=record.get('rental_id')
     )
+    unit_total = _as_int(record.get('unit_total'), 1, 1)
+    unit_index = _as_int(record.get('unit_index'), 1, 1)
+    if unit_total > 1:
+        result = f'📦 Аккаунт {unit_index}/{unit_total}\n' + result
 
-    if record.get("review_gift_eligible") and cfg.get("review_gift_enabled"):
+    if record.get("review_gift_eligible") and cfg.get("review_gift_enabled") and unit_index == 1:
         result += "\n\n" + _tpl(
             cfg, "review_gift_offer",
             duration=_format_duration(record.get("review_gift_hours") or 1),
@@ -4511,45 +4757,50 @@ def _credentials_delivery_worker(cardinal, order_id, max_wait_sec=600):
             rec, data = _credentials_for_record(rec_cfg, rec)
             login, password = _credentials_values(data)
             if login and password:
-                rec['account_login'] = login
-                target_chat = _paid_order_chat(cardinal, paid_order, preferred_chat_id=rec.get('delivery_chat_id') or rec.get('chat_id'))
-                if not target_chat:
-                    last_error = 'Не удалось подтвердить чат покупателя для отправки.'
-                else:
-                    rec['delivery_chat_id'] = _preferred_delivery_chat(rec.get('delivery_chat_id'), target_chat)
-                    sent = _safe_send(cardinal, target_chat, _rent_success_message(cfg, rec, data))
-                    if sent is not None and sent is not False:
-                        sent_cid = _order_field(sent, 'chat_id')
-                        if sent_cid not in (None, ''):
-                            rec['chat_aliases'] = sorted(_record_chat_aliases(rec) | {str(target_chat), str(sent_cid)})
-                            rec['delivery_chat_id'] = _preferred_delivery_chat(rec.get('delivery_chat_id'), sent_cid)
-                        rec['credentials_pending'] = False
-                        rec['credentials_delivered'] = True
-                        rec['credentials_delivered_ts'] = _now()
-                        rec['credentials_error'] = ''
-                        rec['credentials_next_retry_ts'] = 0
-                        _rental_save(rec)
-                        _notify_admin(
-                            f'🔐 <b>Данные аренды выданы</b>\nЗаказ: <code>{_h(order_id)}</code>\n'
-                            f'Игра: <b>{_h(rec.get("product_name"))}</b>',
-                            cfg=cfg, kind='rental'
-                        )
+                with _order_delivery_lock(order_id):
+                    latest = _rental_get(order_id) or rec
+                    if latest.get('credentials_delivered'):
                         return True
-                    last_error = 'FunPay не подтвердил отправку данных входа.'
-                    rec['credentials_pending'] = True
-                    rec['credentials_delivered'] = False
-                    rec['credentials_error'] = last_error
-                    rec['credentials_next_retry_ts'] = _now() + 90
-                    _rental_save(rec)
-                    if not rec.get('credentials_send_error_notified'):
-                        _notify_admin(
-                            f'⚠️ <b>Не удалось доставить данные FunPay</b>\nЗаказ: <code>{_h(order_id)}</code>\n'
-                            'Плагин сохранит аренду и повторит отправку через 90 секунд.',
-                            cfg=cfg, kind='error'
-                        )
-                        rec['credentials_send_error_notified'] = True
+                    rec = latest
+                    rec['account_login'] = login
+                    target_chat = _paid_order_chat(cardinal, paid_order, preferred_chat_id=rec.get('delivery_chat_id') or rec.get('chat_id'))
+                    if not target_chat:
+                        last_error = 'Не удалось подтвердить чат покупателя для отправки.'
+                    else:
+                        rec['delivery_chat_id'] = _preferred_delivery_chat(rec.get('delivery_chat_id'), target_chat)
+                        sent = _safe_send(cardinal, target_chat, _rent_success_message(cfg, rec, data))
+                        if sent is not None and sent is not False:
+                            sent_cid = _order_field(sent, 'chat_id')
+                            if sent_cid not in (None, ''):
+                                rec['chat_aliases'] = sorted(_record_chat_aliases(rec) | {str(target_chat), str(sent_cid)})
+                                rec['delivery_chat_id'] = _preferred_delivery_chat(rec.get('delivery_chat_id'), sent_cid)
+                            rec['credentials_pending'] = False
+                            rec['credentials_delivered'] = True
+                            rec['credentials_delivered_ts'] = _now()
+                            rec['credentials_error'] = ''
+                            rec['credentials_next_retry_ts'] = 0
+                            _rental_save(rec)
+                            _notify_admin(
+                                f'🔐 <b>Данные аренды выданы</b>\nЗаказ: <code>{_h(order_id)}</code>\n'
+                                f'Игра: <b>{_h(rec.get("product_name"))}</b>',
+                                cfg=cfg, kind='rental'
+                            )
+                            return True
+                        last_error = 'FunPay не подтвердил отправку данных входа.'
+                        rec['credentials_pending'] = True
+                        rec['credentials_delivered'] = False
+                        rec['credentials_error'] = last_error
+                        rec['credentials_next_retry_ts'] = _now() + 90
                         _rental_save(rec)
-                    return False
+                        if not rec.get('credentials_send_error_notified'):
+                            _notify_admin(
+                                f'⚠️ <b>Не удалось доставить данные FunPay</b>\nЗаказ: <code>{_h(order_id)}</code>\n'
+                                'Плагин сохранит аренду и повторит отправку через 90 секунд.',
+                                cfg=cfg, kind='error'
+                            )
+                            rec['credentials_send_error_notified'] = True
+                            _rental_save(rec)
+                        return False
             if not last_error:
                 last_error = 'Провайдер пока не вернул логин/пароль.'
         except SteamSMMError as e:
@@ -4600,229 +4851,314 @@ def _credentials_delivery_worker(cardinal, order_id, max_wait_sec=600):
         )
     return False
 
+def _try_refund_funpay_order(cardinal, order_id):
+    base_oid = _base_order_id(order_id)
+    account = getattr(cardinal, 'account', None) if cardinal is not None else None
+    refund_fn = getattr(account, 'refund', None) if account is not None else None
+    if not base_oid or not callable(refund_fn):
+        return False
+    try:
+        refund_fn(base_oid)
+        logger.info('Заказ #%s · выполнен автоматический возврат средств (NO_STOCK).', base_oid)
+        return True
+    except Exception as exc:
+        logger.warning('Заказ #%s · не удалось выполнить автоматический возврат: %s', base_oid, _compact_error(exc))
+        return False
+
+def _process_rental_unit(cardinal, event, lot, cfg, unit_key, base_oid, chat_id, raw_order_chat,
+                         buyer_username, buyer_id, unit_index=1, unit_total=1):
+    with _order_delivery_lock(unit_key):
+        existing = _rental_get(unit_key)
+        if existing and (
+            existing.get('no_stock_stopped')
+            or existing.get('payment_blocked')
+            or str(existing.get('status') or '').lower() in {'failed', 'refunded'}
+        ):
+            logger.info('Заказ #%s · повторная выдача заблокирована (status=%s).', unit_key, existing.get('status'))
+            return existing
+        if existing and existing.get('rental_id'):
+            if _as_int(existing.get('lot_id'), 0) != _as_int(lot.get('lot_id'), 0):
+                logger.warning('Заказ #%s · LOT сохранённой аренды не совпадает с текущим.', unit_key)
+                return None
+            existing = _remember_rental_contact(unit_key, chat_id, buyer_username, buyer_id) or existing
+            if raw_order_chat not in (None, ''):
+                existing = _remember_rental_contact(unit_key, raw_order_chat, buyer_username, buyer_id) or existing
+            if str(existing.get('status')) in {'active', 'completed', 'retry', 'creating'} and not existing.get('credentials_delivered'):
+                _schedule(f'credentials:{unit_key}', _credentials_delivery_worker, cardinal, unit_key)
+            return existing
+        rec_cfg = _cfg_for_record(existing, cfg) if existing else _provider_cfg(cfg, _provider_id(lot))
+        aliases = set()
+        for cid in (chat_id, raw_order_chat, _event_chat_id(event)):
+            if cid not in (None, ''):
+                aliases.add(str(cid))
+        idem_seed = base_oid if unit_index == 1 else f'{base_oid}-{unit_index}'
+        record = existing or {
+            'order_id': str(unit_key),
+            'parent_order_id': str(base_oid),
+            'unit_index': int(unit_index),
+            'unit_total': int(unit_total),
+            'provider': _provider_id(rec_cfg),
+            'review_gift_eligible': bool(rec_cfg.get('review_gift_enabled')) and unit_index == 1,
+            'review_gift_hours': int(rec_cfg.get('review_gift_hours') or 1),
+            'review_gift_min_stars': int(rec_cfg.get('review_gift_min_stars') or 5),
+            'chat_id': str(chat_id or ''),
+            'delivery_chat_id': str(chat_id or ''),
+            'chat_aliases': sorted(aliases),
+            'buyer_username': str(buyer_username or '').strip(),
+            'buyer_id': buyer_id,
+            'lot_id': int(lot['lot_id']),
+            'product_id': int(lot['product_id']),
+            'product_name': str(lot.get('product_name') or ''),
+            'duration_hours': int(lot['duration_hours']),
+            'idempotency_key': _idem('rent', idem_seed),
+            'owner_key': str(_owner_key_for_cfg(rec_cfg) or ''),
+            'api_key_fp': _api_key_fp(rec_cfg),
+            'status': 'creating',
+            'created_ts': _now(),
+            'attempts': 0,
+        }
+        record['parent_order_id'] = str(base_oid)
+        record['unit_index'] = int(record.get('unit_index') or unit_index)
+        record['unit_total'] = max(int(record.get('unit_total') or 1), int(unit_total))
+        if chat_id not in (None, ''):
+            record['delivery_chat_id'] = _preferred_delivery_chat(record.get('delivery_chat_id'), chat_id)
+        record['chat_aliases'] = sorted(_record_chat_aliases(record) | aliases)
+        if buyer_username:
+            record['buyer_username'] = str(buyer_username).strip()
+        if buyer_id:
+            record['buyer_id'] = buyer_id
+        record['lot_paid_verified'] = True
+        record['attempts'] = _as_int(record.get('attempts'), 0) + 1
+        record['status'] = 'creating'
+        _rental_save(record)
+        try:
+            result = _api_rent(rec_cfg, record['product_id'], record['duration_hours'], record['idempotency_key'])
+            rental_id = _rent_api_id(result)
+            if not rental_id:
+                safe_fields = ', '.join(sorted(str(k) for k in result.keys())) if isinstance(result, dict) else type(result).__name__
+                logger.error('[%s] Заказ #%s · аренда оплачена/ответ получен, но data.rental_id отсутствует · поля: %s',
+                             NAME, unit_key, safe_fields or '—')
+                raise SteamSMMError(
+                    'Провайдер не вернул data.rental_id. Повтор будет выполнен с тем же idempotency_key без повторного списания.',
+                    code='NO_RENTAL_ID', retryable=True, data={'fields': safe_fields}
+                )
+            record.update({
+                'rental_id': rental_id,
+                'rental_id_verified': False,
+                'owner_key': str(_owner_key_for_cfg(rec_cfg) or record.get('owner_key') or ''),
+                'api_key_fp': _api_key_fp(rec_cfg),
+                'rent_response_meta': _rent_response_meta(result),
+                'status': str(result.get('status') or 'active'),
+                'api_cost': _as_float(result.get('amount') or result.get('total_cost') or result.get('cost'), 0.0),
+                'starts_at': result.get('starts_at'),
+                'ends_at': result.get('ends_at'),
+                'last_error': '',
+                'fulfilled_ts': _now(),
+                'last_status_check_ts': _now(),
+            })
+            if record['status'] not in {'active', 'completed'}:
+                record['status'] = 'active'
+            _rental_save(record)
+
+            credentials = result if all(_credentials_values(result)) else {}
+            credentials_error = ''
+            if not all(_credentials_values(credentials)):
+                try:
+                    record, credentials = _credentials_for_record(rec_cfg, record)
+                    rental_id = _normalize_rental_id(record.get('rental_id')) or rental_id
+                except Exception as e:
+                    credentials_error = _safe_api_error_message(e)
+            login, password = _credentials_values(credentials)
+            if login:
+                record['account_login'] = login
+            if login and password:
+                record['credentials_pending'] = True
+                record['credentials_delivered'] = False
+                record['credentials_error'] = ''
+                _rental_save(record)
+
+                still_paid = _verified_paid_order(cardinal, base_oid, expected_buyer=buyer_username)
+                delivery_chat = _paid_order_chat(cardinal, still_paid, preferred_chat_id=record.get('delivery_chat_id') or chat_id) if still_paid else None
+                sent = (_safe_send(cardinal, delivery_chat, _rent_success_message(rec_cfg, record, credentials))
+                        if delivery_chat else None)
+                if sent is not None and sent is not False:
+                    sent_cid = _order_field(sent, 'chat_id')
+                    extra_aliases = {str(delivery_chat)}
+                    if sent_cid not in (None, ''):
+                        extra_aliases.add(str(sent_cid))
+                    record['chat_aliases'] = sorted(_record_chat_aliases(record) | extra_aliases)
+                    record['delivery_chat_id'] = _preferred_delivery_chat(delivery_chat, sent_cid)
+                    record['credentials_pending'] = False
+                    record['credentials_delivered'] = True
+                    record['credentials_delivered_ts'] = _now()
+                    record['credentials_next_retry_ts'] = 0
+                    _rental_save(record)
+                else:
+                    record['credentials_error'] = ('FunPay не подтвердил отправку данных входа.' if still_paid
+                                                   else 'Отправка отложена: платёж FunPay не подтверждён.')
+                    record['credentials_next_retry_ts'] = _now() + 90
+                    _rental_save(record)
+                    if still_paid:
+                        _schedule(f'credentials:{unit_key}', _credentials_delivery_worker, cardinal, unit_key)
+                    _notify_admin(
+                        f'⚠️ <b>Не удалось доставить данные FunPay</b>\nЗаказ: <code>{_h(unit_key)}</code>\n'
+                        f'Причина: <code>{_h(record["credentials_error"])}</code>',
+                        cfg=rec_cfg, kind='error'
+                    )
+            else:
+                record['credentials_pending'] = True
+                record['credentials_error'] = credentials_error or 'Провайдер пока не вернул логин/пароль.'
+                _rental_save(record)
+                if not record.get('credentials_pending_notified'):
+                    notice = _safe_send(cardinal, record.get('delivery_chat_id') or chat_id, _tpl(
+                        rec_cfg, 'credentials_pending',
+                        game=record.get('product_name') or f"Product {record.get('product_id')}",
+                        credentials_command=f'{RENT_CREDS_CMD}_{record.get("order_id")}',
+                        guard_command=f'{RENT_GUARD_CMD}_{record.get("order_id")}', status_command=f'{RENT_STATUS_CMD}_{record.get("order_id")}',
+                        extend_command=f'{RENT_EXTEND_CMD}_{record.get("order_id")}',
+                        order_id=record.get('order_id'), rental_id=rental_id
+                    ))
+                    if notice is not None and notice is not False:
+                        record['credentials_pending_notified'] = True
+                        _rental_save(record)
+                _schedule(f'credentials:{unit_key}', _credentials_delivery_worker, cardinal, unit_key)
+            _notify_admin(
+                f'✅ <b>Аренда создана</b>\nЗаказ: <code>{_h(unit_key)}</code>'
+                + (f' ({unit_index}/{unit_total})' if unit_total > 1 else '') + '\n'
+                f'Игра: <b>{_h(record.get("product_name"))}</b>\nRental ID: <code>{rental_id}</code>'
+                + (f'\n⚠️ Credentials: <code>{_h(credentials_error)}</code>' if credentials_error and not (login or password) else ''),
+                cfg=rec_cfg, kind='rental'
+            )
+
+            _schedule_post_rent_sync(cardinal)
+            return record
+        except SteamSMMError as e:
+            code = e.code
+            min_h = _extract_min_hours_from_error(e)
+            is_no_stock = (code == 'NO_STOCK')
+            record['last_error'] = _safe_api_error_message(e)
+            record['last_error_code'] = code or ('MIN_DURATION' if min_h else '')
+            will_retry = bool((e.retryable or code == 'INSUFFICIENT_BALANCE') and not min_h and not is_no_stock and code != 'PRODUCT_NOT_FOUND')
+            record['status'] = 'retry' if will_retry else 'failed'
+            record['next_retry_ts'] = _now() + min(300, 30 * record['attempts']) if will_retry else 0
+            if is_no_stock:
+                record['no_stock_stopped'] = True
+            _rental_save(record)
+            first_failure_notice = not bool(record.get('failure_notified'))
+            if (code in {'NO_STOCK', 'INSUFFICIENT_BALANCE', 'PRODUCT_NOT_FOUND', 'MIN_DURATION'} or min_h) and rec_cfg.get('auto_deactivate_enabled', True):
+                try:
+                    if _set_lot_active(cardinal, lot['lot_id'], False):
+                        lots = cfg.get('lots') or []
+                        for row in lots:
+                            if int(row['lot_id']) == int(lot['lot_id']):
+                                row['auto_disabled'] = True
+                                row['auto_disabled_reason'] = (f'min_hours:{min_h}' if min_h else (code or 'error').lower())
+                        _set_owner_cfg(chat_id, lots=lots)
+                except Exception:
+                    pass
+            auto_refunded = False
+            if is_no_stock and unit_total == 1 and not record.get('rental_id'):
+                auto_refunded = _try_refund_funpay_order(cardinal, base_oid)
+                if auto_refunded:
+                    record['status'] = 'refunded'
+                    record['payment_blocked'] = True
+                    record['auto_refunded'] = True
+                    record['next_retry_ts'] = 0
+                    _rental_save(record)
+            if first_failure_notice:
+                prefix = f'📦 Аккаунт {unit_index}/{unit_total}: ' if unit_total > 1 else ''
+                if auto_refunded:
+                    _safe_send(cardinal, chat_id, '⚠️ Сейчас нет свободных аккаунтов. Средства по заказу возвращены автоматически.')
+                else:
+                    _safe_send(cardinal, chat_id, prefix + _tpl(rec_cfg, 'rent_failed', reason=_buyer_error_message(e)))
+                record['failure_notified'] = True
+                _rental_save(record)
+            extra_min_hint = (
+                f'\n⏱ Настроенный срок LOT: <b>{record.get("duration_hours")} ч.</b>, минимум у провайдера: <b>{min_h} ч.</b>'
+                if min_h else ''
+            )
+            refund_hint = (
+                '\n💸 <b>Средства возвращены покупателю автоматически.</b>'
+                if auto_refunded else
+                ('\n🛑 <b>Повторная автовыдача отключена</b> (требуется ручной возврат).' if is_no_stock else '')
+            )
+            _notify_admin(
+                f'⚠️ <b>Ошибка аренды</b>\nЗаказ: <code>{_h(unit_key)}</code>\n'
+                f'LOT: <code>{lot["lot_id"]}</code>\nПричина: <code>{_h(record["last_error"])}</code>{extra_min_hint}{refund_hint}',
+                cfg=rec_cfg, kind='error'
+            )
+            return record
+        except Exception as e:
+            record['last_error'] = str(e)
+            record['status'] = 'retry'
+            record['next_retry_ts'] = _now() + 60
+            _rental_save(record)
+            logger.exception('Rental processing failed: %s', e)
+            _notify_admin(
+                f'❌ <b>Внутренняя ошибка Rental Steam Service</b>\nЗаказ: <code>{_h(unit_key)}</code>\n'
+                f'LOT: <code>{lot.get("lot_id")}</code>\nПричина: <code>{_h(_compact_error(e))}</code>',
+                cfg=rec_cfg, kind='error'
+            )
+            return record
+
 def _process_rental_order(cardinal, event, lot, cfg, order_id, chat_id, buyer_username=''):
-    verified = _verified_paid_order(cardinal, order_id, expected_buyer=buyer_username)
+    raw_oid = str(order_id or '').strip().lstrip('#')
+    base_oid = _base_order_id(raw_oid)
+    explicit_unit = '#' in raw_oid
+    verified = _verified_paid_order(cardinal, base_oid, expected_buyer=buyer_username)
     if not verified:
-        _payment_log_once(order_id, 'NO_VERIFIED_PAYMENT',
+        _payment_log_once(base_oid, 'NO_VERIFIED_PAYMENT',
                           'Заказ #%s · аренда НЕ запущена: нет подтверждённой оплаты; причина %s.',
                           level='warning')
         return None
     verified_chat = _paid_order_chat(cardinal, verified, preferred_chat_id=chat_id)
     if verified_chat in (None, ''):
-        _payment_log_once(order_id, 'CHAT_NOT_FOUND',
+        _payment_log_once(base_oid, 'CHAT_NOT_FOUND',
                           'Заказ #%s · аренда НЕ запущена: чат покупателя не установлен (%s).')
         return None
     raw_order_chat = _order_field(verified, 'chat_id')
     if str(verified_chat) != str(chat_id or ''):
-        logger.info('Заказ #%s · чат заказа обновился: %s -> %s', order_id, chat_id, verified_chat)
+        logger.info('Заказ #%s · чат заказа обновился: %s -> %s', raw_oid, chat_id, verified_chat)
         chat_id = verified_chat
     buyer_username = str(_order_field(verified, 'buyer_username') or buyer_username or '').strip()
     buyer_id = str(_order_field(verified, 'buyer_id') or '').strip()
-    existing = _rental_get(order_id)
-    if existing and existing.get('rental_id'):
-        if _as_int(existing.get('lot_id'), 0) != _as_int(lot.get('lot_id'), 0):
-            logger.warning('Заказ #%s · LOT сохранённой аренды не совпадает с текущим.', order_id)
-            return None
-        existing = _remember_rental_contact(order_id, chat_id, buyer_username, buyer_id) or existing
-        if raw_order_chat not in (None, ''):
-            existing = _remember_rental_contact(order_id, raw_order_chat, buyer_username, buyer_id) or existing
-        if str(existing.get('status')) in {'active', 'completed', 'retry', 'creating'} and not existing.get('credentials_delivered'):
-            _schedule(f'credentials:{order_id}', _credentials_delivery_worker, cardinal, order_id)
-        return existing
+
     trusted_purchase = (_event_text(event) if event is not None and _system_purchase_message(event)
                         and (m := _PAID_ORDER_RE.search(_event_text(event)))
-                        and m.group(1).upper() == str(order_id).upper() else '')
+                        and m.group(1).upper() == str(base_oid).upper() else '')
 
-    prior_verified = bool(existing and existing.get('lot_id') == lot.get('lot_id')
-                          and existing.get('order_id') == str(order_id)
-                          and existing.get('lot_paid_verified')
-                          and existing.get('idempotency_key') == _idem('rent', order_id))
+    existing_check = _rental_get(raw_oid) or _rental_get(base_oid)
+    prior_verified = bool(existing_check and existing_check.get('lot_id') == lot.get('lot_id')
+                          and _base_order_id(existing_check.get('order_id')) == str(base_oid)
+                          and existing_check.get('lot_paid_verified'))
     if not prior_verified:
-        confirmed_lot = _lot_by_event(_owner_cfg(chat_id), verified, event if trusted_purchase else None,
+        confirmed_lot = _lot_by_event(_owner_cfg(chat_id), verified, event,
                                       cardinal=cardinal, extra_text=trusted_purchase)
         if (not confirmed_lot or int(confirmed_lot['lot_id']) != int(lot['lot_id'])
-                or not _paid_rental_lot_match(cardinal, verified, lot, trusted_purchase)):
-            logger.warning('Заказ #%s · аренда НЕ запущена: оплаченный LOT не совпадает с настройками.', order_id)
+                or not _paid_rental_lot_match(cardinal, verified, lot, trusted_purchase, event=event)):
+            logger.warning('Заказ #%s · аренда НЕ запущена: оплаченный LOT не совпадает с настройками.', base_oid)
             return None
-    cfg = _cfg_for_record(existing, cfg) if existing else _provider_cfg(cfg, _provider_id(lot))
-    aliases = set()
-    for cid in (chat_id, raw_order_chat, _event_chat_id(event)):
-        if cid not in (None, ''):
-            aliases.add(str(cid))
-    record = existing or {
-        'order_id': str(order_id),
-        'provider': _provider_id(cfg),
-        'review_gift_eligible': bool(cfg.get('review_gift_enabled')),
-        'review_gift_hours': int(cfg.get('review_gift_hours') or 1),
-        'review_gift_min_stars': int(cfg.get('review_gift_min_stars') or 5),
-        'chat_id': str(chat_id or ''),
-        'delivery_chat_id': str(chat_id or ''),
-        'chat_aliases': sorted(aliases),
-        'buyer_username': str(buyer_username or '').strip(),
-        'buyer_id': buyer_id,
-        'lot_id': int(lot['lot_id']),
-        'product_id': int(lot['product_id']),
-        'product_name': str(lot.get('product_name') or ''),
-        'duration_hours': int(lot['duration_hours']),
-        'idempotency_key': _idem('rent', order_id),
-        'owner_key': str(_owner_key_for_cfg(cfg) or ''),
-        'api_key_fp': _api_key_fp(cfg),
-        'status': 'creating',
-        'created_ts': _now(),
-        'attempts': 0,
-    }
-    if chat_id not in (None, ''):
-        record['delivery_chat_id'] = _preferred_delivery_chat(record.get('delivery_chat_id'), chat_id)
-    record['chat_aliases'] = sorted(_record_chat_aliases(record) | aliases)
-    if buyer_username:
-        record['buyer_username'] = str(buyer_username).strip()
-    if buyer_id:
-        record['buyer_id'] = buyer_id
-    record['lot_paid_verified'] = True
-    record['attempts'] = _as_int(record.get('attempts'), 0) + 1
-    record['status'] = 'creating'
-    _rental_save(record)
-    try:
-        result = _api_rent(cfg, record['product_id'], record['duration_hours'], record['idempotency_key'])
-        rental_id = _rent_api_id(result)
-        if not rental_id:
-            safe_fields = ', '.join(sorted(str(k) for k in result.keys())) if isinstance(result, dict) else type(result).__name__
-            logger.error('[%s] Заказ #%s · аренда оплачена/ответ получен, но data.rental_id отсутствует · поля: %s',
-                         NAME, order_id, safe_fields or '—')
-            raise SteamSMMError(
-                'Провайдер не вернул data.rental_id. Повтор будет выполнен с тем же idempotency_key без повторного списания.',
-                code='NO_RENTAL_ID', retryable=True, data={'fields': safe_fields}
-            )
-        record.update({
-            'rental_id': rental_id,
-            'rental_id_verified': False,
-            'owner_key': str(_owner_key_for_cfg(cfg) or record.get('owner_key') or ''),
-            'api_key_fp': _api_key_fp(cfg),
-            'rent_response_meta': _rent_response_meta(result),
-            'status': str(result.get('status') or 'active'),
-            'api_cost': _as_float(result.get('amount') or result.get('total_cost') or result.get('cost'), 0.0),
-            'starts_at': result.get('starts_at'),
-            'ends_at': result.get('ends_at'),
-            'last_error': '',
-            'fulfilled_ts': _now(),
-        })
-        if record['status'] not in {'active', 'completed'}:
-            record['status'] = 'active'
-        _rental_save(record)
 
-        credentials = result if all(_credentials_values(result)) else {}
-        credentials_error = ''
-        if not all(_credentials_values(credentials)):
-            try:
-                record, credentials = _credentials_for_record(cfg, record)
-                rental_id = _normalize_rental_id(record.get('rental_id')) or rental_id
-            except Exception as e:
-                credentials_error = _safe_api_error_message(e)
-        login, password = _credentials_values(credentials)
-        if login:
-            record['account_login'] = login
-        if login and password:
-            record['credentials_pending'] = True
-            record['credentials_delivered'] = False
-            record['credentials_error'] = ''
-            _rental_save(record)
-
-            still_paid = _verified_paid_order(cardinal, order_id, expected_buyer=buyer_username)
-            delivery_chat = _paid_order_chat(cardinal, still_paid, preferred_chat_id=record.get('delivery_chat_id') or chat_id) if still_paid else None
-            sent = (_safe_send(cardinal, delivery_chat, _rent_success_message(cfg, record, credentials))
-                    if delivery_chat else None)
-            if sent is not None and sent is not False:
-                sent_cid = _order_field(sent, 'chat_id')
-                extra_aliases = {str(delivery_chat)}
-                if sent_cid not in (None, ''):
-                    extra_aliases.add(str(sent_cid))
-                record['chat_aliases'] = sorted(_record_chat_aliases(record) | extra_aliases)
-                record['delivery_chat_id'] = _preferred_delivery_chat(delivery_chat, sent_cid)
-                record['credentials_pending'] = False
-                record['credentials_delivered'] = True
-                record['credentials_delivered_ts'] = _now()
-                record['credentials_next_retry_ts'] = 0
-                _rental_save(record)
-            else:
-                record['credentials_error'] = ('FunPay не подтвердил отправку данных входа.' if still_paid
-                                               else 'Отправка отложена: платёж FunPay не подтверждён.')
-                record['credentials_next_retry_ts'] = _now() + 90
-                _rental_save(record)
-                if still_paid:
-                    _schedule(f'credentials:{order_id}', _credentials_delivery_worker, cardinal, order_id)
-                _notify_admin(
-                    f'⚠️ <b>Не удалось доставить данные FunPay</b>\nЗаказ: <code>{_h(order_id)}</code>\n'
-                    f'Причина: <code>{_h(record["credentials_error"])}</code>',
-                    cfg=cfg, kind='error'
-                )
-        else:
-            record['credentials_pending'] = True
-            record['credentials_error'] = credentials_error or 'Провайдер пока не вернул логин/пароль.'
-            _rental_save(record)
-            if not record.get('credentials_pending_notified'):
-                notice = _safe_send(cardinal, record.get('delivery_chat_id') or chat_id, _tpl(
-                    cfg, 'credentials_pending',
-                    game=record.get('product_name') or f"Product {record.get('product_id')}",
-                    credentials_command=f'!данные_{record.get("order_id")}',
-                    guard_command='!код_ЛОГИН', status_command=f'!срок_{record.get("order_id")}',
-                    extend_command=f'!продлить_{record.get("order_id")}',
-                    order_id=record.get('order_id'), rental_id=rental_id
-                ))
-                if notice is not None and notice is not False:
-                    record['credentials_pending_notified'] = True
-                    _rental_save(record)
-            _schedule(f'credentials:{order_id}', _credentials_delivery_worker, cardinal, order_id)
-        _notify_admin(
-            f'✅ <b>Аренда создана</b>\nЗаказ: <code>{_h(order_id)}</code>\n'
-            f'Игра: <b>{_h(record.get("product_name"))}</b>\nRental ID: <code>{rental_id}</code>'
-            + (f'\n⚠️ Credentials: <code>{_h(credentials_error)}</code>' if credentials_error and not (login or password) else ''),
-            cfg=cfg, kind='rental'
+    qty = _order_quantity(verified, event, trusted_purchase)
+    if explicit_unit:
+        ex_rec = _rental_get(raw_oid) or {}
+        u_idx = _as_int(ex_rec.get('unit_index'), _as_int(raw_oid.split('#', 1)[1], 1, 1), 1)
+        u_total = max(qty, _as_int(ex_rec.get('unit_total'), u_idx, 1))
+        return _process_rental_unit(
+            cardinal, event, lot, cfg, raw_oid, base_oid, chat_id, raw_order_chat,
+            buyer_username, buyer_id, unit_index=u_idx, unit_total=u_total
         )
 
-        _schedule_post_rent_sync(cardinal)
-        return record
-    except SteamSMMError as e:
-        code = e.code
-        record['last_error'] = _safe_api_error_message(e)
-        record['last_error_code'] = code
-        will_retry = bool(e.retryable or code in {'NO_STOCK', 'INSUFFICIENT_BALANCE'})
-        record['status'] = 'retry' if will_retry else 'failed'
-        record['next_retry_ts'] = _now() + min(300, 30 * record['attempts']) if will_retry else 0
-        _rental_save(record)
-        first_failure_notice = not bool(record.get('failure_notified'))
-        if code in {'NO_STOCK', 'INSUFFICIENT_BALANCE', 'PRODUCT_NOT_FOUND'} and cfg.get('auto_deactivate_enabled', True):
-            try:
-                if _set_lot_active(cardinal, lot['lot_id'], False):
-                    lots = cfg.get('lots') or []
-                    for row in lots:
-                        if int(row['lot_id']) == int(lot['lot_id']):
-                            row['auto_disabled'] = True
-                            row['auto_disabled_reason'] = code.lower()
-                    _set_owner_cfg(chat_id, lots=lots)
-            except Exception:
-                pass
-        if first_failure_notice:
-            _safe_send(cardinal, chat_id, _tpl(cfg, 'rent_failed', reason=_buyer_error_message(e)))
-            record['failure_notified'] = True
-            _rental_save(record)
-        _notify_admin(
-            f'⚠️ <b>Ошибка аренды</b>\nЗаказ: <code>{_h(order_id)}</code>\n'
-            f'LOT: <code>{lot["lot_id"]}</code>\nПричина: <code>{_h(record["last_error"])}</code>',
-            cfg=cfg, kind='error'
+    last_record = None
+    for idx in range(1, qty + 1):
+        unit_key = _order_unit_key(base_oid, idx)
+        rec = _process_rental_unit(
+            cardinal, event, lot, cfg, unit_key, base_oid, chat_id, raw_order_chat,
+            buyer_username, buyer_id, unit_index=idx, unit_total=qty
         )
-        return record
-    except Exception as e:
-        record['last_error'] = str(e)
-        record['status'] = 'retry'
-        record['next_retry_ts'] = _now() + 60
-        _rental_save(record)
-        logger.exception('Rental processing failed: %s', e)
-        _notify_admin(
-            f'❌ <b>Внутренняя ошибка Rental Steam Service</b>\nЗаказ: <code>{_h(order_id)}</code>\n'
-            f'LOT: <code>{lot.get("lot_id")}</code>\nПричина: <code>{_h(_compact_error(e))}</code>',
-            cfg=cfg, kind='error'
-        )
-        return record
+        if rec is not None:
+            last_record = rec
+    return last_record
 
 def _process_extension_order(cardinal, event, ext, order_id, chat_id):
     verified = _verified_paid_order(cardinal, order_id)
@@ -4921,7 +5257,7 @@ def _parse_iso_ts(value):
 
 def _record_locally_current(rec):
     status = str(rec.get('status') or '').strip().lower()
-    if status not in {'active', 'completed', 'creating', 'retry', 'running', 'rented'}:
+    if status not in {'active', 'completed', 'creating', 'retry', 'running', 'rented', 'paid', 'ready', 'delivered'}:
         return False
     ends_ts = _parse_iso_ts(rec.get('ends_at'))
     if ends_ts is not None and ends_ts <= time.time():
@@ -4999,9 +5335,13 @@ def _refresh_rental_current(cfg, rec, max_age=0):
             rec = _claim_rental_owner(rec, owner_key, candidate_cfg)
             if isinstance(data, dict):
                 api_status = str(data.get('status') or rec.get('status') or 'active').strip().lower()
+                new_ends = data.get('ends_at') or rec.get('ends_at')
+                ends_ts = _parse_iso_ts(new_ends)
+                if api_status in {'completed', 'paid', 'ready', 'delivered'}:
+                    api_status = 'ended' if (ends_ts is not None and ends_ts <= time.time()) else 'active'
                 rec['status'] = api_status
                 rec['starts_at'] = data.get('starts_at') or rec.get('starts_at')
-                rec['ends_at'] = data.get('ends_at') or rec.get('ends_at')
+                rec['ends_at'] = new_ends
                 rec['rental_id_verified'] = True
                 rec['rental_id_verified_by'] = 'status'
                 rec['api_inconsistent'] = False
@@ -5009,6 +5349,8 @@ def _refresh_rental_current(cfg, rec, max_age=0):
                 _rental_save(rec)
 
                 if api_status in {'active', 'running', 'rented', 'creating'}:
+                    if ends_ts is not None and ends_ts <= time.time():
+                        return None
                     return rec
                 if api_status in {'ended', 'expired', 'cancelled', 'canceled', 'rejected'}:
                     return None
@@ -5079,9 +5421,14 @@ def _select_rental_by_login(chat_id, login_hint, author='', cardinal=None, *, au
     if not clean:
         return None
     for rec in _rental_list(active_only=False):
-        if not rec.get('rental_id') or not _record_locally_current(rec):
+        if not rec.get('rental_id'):
             continue
         if rec.get('payment_blocked') or str(rec.get('status') or '').lower() == 'refunded':
+            continue
+        locally_current = _record_locally_current(rec)
+        ends_ts = _parse_iso_ts(rec.get('ends_at'))
+        maybe_recoverable = (not locally_current and ends_ts is not None and ends_ts > time.time())
+        if not locally_current and not maybe_recoverable:
             continue
         saved_login = str(rec.get('account_login') or '').strip()
         if saved_login and saved_login.casefold() != clean.casefold():
@@ -5099,7 +5446,7 @@ def _select_rental_by_login(chat_id, login_hint, author='', cardinal=None, *, au
                 continue
         cfg = _cfg_for_record(rec, _owner_cfg(rec.get('owner_key') or rec.get('chat_id') or chat_id))
         rec_cfg = _cfg_for_record(rec, cfg)
-        rec = _refresh_rental_current(rec_cfg, rec, max_age=60)
+        rec = _refresh_rental_current(rec_cfg, rec, max_age=(0 if maybe_recoverable else 60))
         if not rec:
             continue
         login = saved_login or _ensure_record_login(rec_cfg, rec)
@@ -5117,7 +5464,7 @@ def _select_rental_order_or_login(chat_id, hint, author='', cardinal=None, *, au
 
 def _clean_command_line(line):
     s = str(line or '')
-    s = re.sub(r'[\u200b-\u200f\ufeff\ufe0e\ufe0f]', '', s).strip()
+    s = re.sub(r'[\u200b-\u200f\u2060-\u2064\ufeff\ufe0e\ufe0f]', '', s).strip()
     m = re.search(r'^[`"\'«»(\[\s]*(?:[^\w!/]+)?([!/].*)$', s, re.U)
     if m:
         s = m.group(1).strip()
@@ -5147,12 +5494,12 @@ def _parse_command_target(text, bases):
             if not tail:
                 return ''
             if tail[0] in {'_', '*', ':', '-'}:
-                return tail[1:].strip().split()[0] if tail[1:].strip() and base not in {'!продлить', '/продлить', '!продление', '/продление', '!extend', '/extend'} else tail[1:].strip()
+                return tail[1:].strip().split()[0] if tail[1:].strip() and base not in {'!продлить', '/продлить', '!продление', '/продление', '!extend', '/extend', '!арендопродлить', '/арендопродлить'} else tail[1:].strip()
             if tail[0].isspace():
                 rest = tail.strip()
                 if not rest:
                     return ''
-                if base in {'!продлить', '/продлить', '!продление', '/продление', '!extend', '/extend'}:
+                if base in {'!продлить', '/продлить', '!продление', '/продление', '!extend', '/extend', '!арендопродлить', '/арендопродлить'}:
                     return rest
                 return rest.split()[0]
     return None
@@ -5247,8 +5594,6 @@ def _command_reply(cardinal, event, text):
     sent = _safe_send(cardinal, chat_id, text)
     if sent is not None:
         _LAST_COMMAND_REPLY[str(chat_id)] = sent
-    incoming = _order_field(event, 'message')
-    _try_delete_funpay_message(cardinal, chat_id, incoming)
     return sent
 
 def _buyer_command_handler(cardinal, event):
@@ -5304,12 +5649,15 @@ def _buyer_command_handler(cardinal, event):
             return None, _tpl(cfg, 'rental_expired')
         return None, ''
 
-    target = _parse_command_target(text, ('!код', '!code', '!guard', '!гуард', '!sg'))
+    target = _parse_command_target(text, (RENT_GUARD_CMD, '!код', '!code', '!guard', '!гуард', '!sg'))
     if target is not None:
-        rec, err_reply = resolve_single_or_hint(target, '!код', allow_order=True, allow_login=True, use_order_hint=False)
+        namespaced = _parse_command_target(text, (RENT_GUARD_CMD,)) is not None
+        if not namespaced and not target:
+            return False
+        rec, err_reply = resolve_single_or_hint(target, RENT_GUARD_CMD, allow_order=True, allow_login=True, use_order_hint=True)
         if not rec:
-            if err_reply:
-                logger.info('Steam Guard: не найдена оплаченная активная аренда login=%s chat=%s.', target or '<auto>', chat_id)
+            if namespaced and err_reply:
+                logger.info('Steam Guard: нет подтверждённой активной аренды chat=%s.', chat_id)
                 _command_reply(cardinal, event, err_reply)
                 return True
             return False
@@ -5339,11 +5687,14 @@ def _buyer_command_handler(cardinal, event):
                 _command_reply(cardinal, event, _tpl(rec_cfg, 'guard_failed', reason=_buyer_error_message(e)))
         return True
 
-    target = _parse_command_target(text, ('!данные', '!data'))
+    target = _parse_command_target(text, (RENT_CREDS_CMD, '!данные', '!data'))
     if target is not None:
-        rec, err_reply = resolve_single_or_hint(target, '!данные', allow_order=True, allow_login=True, use_order_hint=True)
+        namespaced = _parse_command_target(text, (RENT_CREDS_CMD,)) is not None
+        if not namespaced and not target:
+            return False
+        rec, err_reply = resolve_single_or_hint(target, RENT_CREDS_CMD, allow_order=True, allow_login=True, use_order_hint=True)
         if not rec:
-            if err_reply:
+            if namespaced and err_reply:
                 _command_reply(cardinal, event, err_reply)
                 return True
             return False
@@ -5360,21 +5711,24 @@ def _buyer_command_handler(cardinal, event):
             _command_reply(cardinal, event, _tpl(
                 rec_cfg, 'credentials',
                 login=login or '—', password=password or '—', game=rec.get('product_name'),
-                guard_command=(f'!код_{login_id}' if login_id else '!код_ЛОГИН'),
-                status_command=f'!срок_{rec.get("order_id")}',
-                credentials_command=f'!данные_{rec.get("order_id")}',
-                extend_command=f'!продлить_{rec.get("order_id")}',
+                guard_command=f'{RENT_GUARD_CMD}_{rec.get("order_id")}',
+                status_command=f'{RENT_STATUS_CMD}_{rec.get("order_id")}',
+                credentials_command=f'{RENT_CREDS_CMD}_{rec.get("order_id")}',
+                extend_command=f'{RENT_EXTEND_CMD}_{rec.get("order_id")}',
                 order_id=rec.get('order_id')
             ))
         except Exception as e:
             _command_reply(cardinal, event, _tpl(rec_cfg, 'credentials_failed', reason=_buyer_error_message(e)))
         return True
 
-    target = _parse_command_target(text, ('!срок', '!время', '!time'))
+    target = _parse_command_target(text, (RENT_STATUS_CMD, '!срок', '!время', '!time'))
     if target is not None:
-        rec, err_reply = resolve_single_or_hint(target, '!срок', allow_order=True, allow_login=True, use_order_hint=True)
+        namespaced = _parse_command_target(text, (RENT_STATUS_CMD,)) is not None
+        if not namespaced and not target:
+            return False
+        rec, err_reply = resolve_single_or_hint(target, RENT_STATUS_CMD, allow_order=True, allow_login=True, use_order_hint=True)
         if not rec:
-            if err_reply:
+            if namespaced and err_reply:
                 _command_reply(cardinal, event, err_reply)
                 return True
             return False
@@ -5398,10 +5752,13 @@ def _buyer_command_handler(cardinal, event):
             _command_reply(cardinal, event, _tpl(rec_cfg, 'status_failed', reason=_buyer_error_message(e)))
         return True
 
-    target = _parse_command_target(text, ('!продлить', '!продление', '!extend'))
+    target = _parse_command_target(text, (RENT_EXTEND_CMD, '!продлить', '!продление', '!extend'))
     if target is not None:
+        namespaced = _parse_command_target(text, (RENT_EXTEND_CMD,)) is not None
+        if not namespaced and not target:
+            return False
         if not cfg.get('extension_enabled', True):
-            if target or _buyer_has_any_rental(chat_id, buyer_author, author_id=buyer_author_id, chat_name=chat_name):
+            if namespaced or (target and _buyer_has_any_rental(chat_id, buyer_author, author_id=buyer_author_id, chat_name=chat_name)):
                 _command_reply(cardinal, event, _tpl(cfg, 'extension_disabled'))
                 return True
             return False
@@ -5410,9 +5767,9 @@ def _buyer_command_handler(cardinal, event):
             hours = _duration_from_text(target)
             if hours is not None:
                 identity = ''
-        rec, err_reply = resolve_single_or_hint(identity, '!продлить', allow_order=True, allow_login=True, use_order_hint=True)
+        rec, err_reply = resolve_single_or_hint(identity, RENT_EXTEND_CMD, allow_order=True, allow_login=True, use_order_hint=True)
         if not rec:
-            if err_reply:
+            if namespaced and err_reply:
                 _command_reply(cardinal, event, err_reply)
                 return True
             return False
@@ -5423,7 +5780,7 @@ def _buyer_command_handler(cardinal, event):
             return True
 
         eff_identity = identity or str(rec.get('order_id') or '')
-        base = f'!продлить_{eff_identity}'
+        base = f'{RENT_EXTEND_CMD}_{eff_identity}'
         if not hours:
             _command_reply(cardinal, event, _tpl(
                 rec_cfg, 'extend_choose',
@@ -5514,6 +5871,12 @@ def _apply_lot_sync(cardinal, owner_key, cfg, products_data=None, balance_data=N
             if not product:
                 raise SteamSMMError('Игра отсутствует в каталоге.', code='PRODUCT_NOT_FOUND')
             row['product_name'] = product['title']
+            min_hours = _product_min_hours(product)
+            if min_hours > 0 and int(row.get('duration_hours') or 0) < min_hours:
+                raise SteamSMMError(
+                    f'Minimum {min_hours} hours',
+                    code='MIN_DURATION',
+                )
             new_stock = int(product['stock']) if product.get('stock_known', True) else -1
             row['last_stock'] = new_stock
             if isinstance(prev_stock, int) and prev_stock >= 0 and new_stock >= 0 and prev_stock != new_stock:
@@ -5660,13 +6023,21 @@ def _apply_lot_sync(cardinal, owner_key, cfg, products_data=None, balance_data=N
                 lot_notes.append(f'LOT {lot_id} снова доступен')
             row['updated_ts'] = _now()
         except SteamSMMError as e:
+            min_h = _extract_min_hours_from_error(e)
             if e.status in (500, 502, 503, 504) or e.retryable:
                 notes.append(f'LOT {lot_id}: API временно недоступен, состояние не менялось')
-            elif e.code == 'PRODUCT_NOT_FOUND' and cfg.get('auto_deactivate_enabled', True):
+            elif (e.code in {'PRODUCT_NOT_FOUND', 'MIN_DURATION'} or min_h) and cfg.get('auto_deactivate_enabled', True):
                 if _set_lot_active(cardinal, lot_id, False):
                     row['auto_disabled'] = True
-                    row['auto_disabled_reason'] = 'product_not_found'
-                    lot_notes.append(f'LOT {lot_id} выключен: товар исчез у провайдера')
+                    if min_h or e.code == 'MIN_DURATION':
+                        row['auto_disabled_reason'] = f'min_hours:{min_h or 0}'
+                        lot_notes.append(
+                            f'LOT {lot_id} выключен: срок {row.get("duration_hours")} ч. меньше минимума провайдера'
+                            + (f' ({min_h} ч.)' if min_h else '')
+                        )
+                    else:
+                        row['auto_disabled_reason'] = 'product_not_found'
+                        lot_notes.append(f'LOT {lot_id} выключен: товар исчез у провайдера')
             else:
                 notes.append(f'LOT {lot_id}: {_safe_api_error_message(e)}')
         except Exception as e:
@@ -5769,8 +6140,11 @@ def _retry_pending_credentials(cardinal):
             continue
         if _as_int(rec.get('credentials_next_retry_ts'), 0) > now:
             continue
+        oid = rec.get('order_id')
+        if _job_running(f'rent-order:{_base_order_id(oid)}') or _job_running(f'rent-order:{oid}'):
+            continue
 
-        _schedule(f'credentials:{rec.get("order_id")}', _credentials_delivery_worker, cardinal, rec.get('order_id'))
+        _schedule(f'credentials:{oid}', _credentials_delivery_worker, cardinal, oid)
 
 def _cleanup_extensions(cardinal):
     now = _now()
@@ -6578,11 +6952,11 @@ def _commands_text(chat_id):
     return (
         '<b>⌨️ Команды покупателя</b>\n\n'
         '🛡 Steam Guard\n'
-        '<code>!код_ЛОГИН</code>\n\n'
+        f'<code>{RENT_GUARD_CMD}_ЗАКАЗ</code>\n\n'
         '⏱ Проверить срок\n'
-        '<code>!срок_ЛОГИН</code>\n\n'
+        f'<code>{RENT_STATUS_CMD}_ЗАКАЗ</code>\n\n'
         '➕ Продлить аренду\n'
-        '<code>!продлить_ЗАКАЗ</code> или <code>!продлить_ЛОГИН</code>\n\n'
+        f'<code>{RENT_EXTEND_CMD}_ЗАКАЗ</code> или <code>{RENT_EXTEND_CMD}_ЛОГИН</code>\n\n'
         '<i>Команды работают только для актуальной аренды конкретного покупателя.</i>'
     )
 
@@ -6618,13 +6992,13 @@ GIFTS_FILE = os.path.join(PLUGIN_FOLDER, 'review_gifts.json')
 MESSAGE_INFO = {
     'rent_success': ('✅ После выдачи аккаунта', 'Отправляется после успешной аренды и получения логина с паролем.'),
     'rent_failed': ('⚠️ Не удалось выдать аренду', 'Когда покупка аренды у провайдера завершилась ошибкой.'),
-    'credentials': ('🔑 Повторная выдача данных', 'Ответ на команду !данные_ЗАКАЗ.'),
+    'credentials': ('🔑 Повторная выдача данных', 'Ответ на команду !арендоданные_ЗАКАЗ.'),
     'credentials_pending': ('⏳ Данные аккаунта ещё готовятся', 'Аренда создана, но данные входа ещё не готовы.'),
     'credentials_failed': ('⚠️ Не удалось получить данные', 'Ошибка при повторном запросе логина и пароля.'),
-    'guard': ('🛡 Получен код Steam Guard', 'Ответ с кодом на команду !код_ЛОГИН.'),
+    'guard': ('🛡 Получен код Steam Guard', 'Ответ с кодом на команду !арендокод_ЗАКАЗ.'),
     'guard_wait': ('⏳ Steam Guard: слишком частый запрос', 'Покупатель повторно запросил код до окончания паузы.'),
     'guard_failed': ('⚠️ Steam Guard: код не получен', 'Код временно не удалось получить.'),
-    'status': ('⏱ Показать оставшийся срок', 'Успешный ответ на команду !срок_ЗАКАЗ или !срок_ЛОГИН.'),
+    'status': ('⏱ Показать оставшийся срок', 'Успешный ответ на команду !арендосрок_ЗАКАЗ или !арендосрок_ЛОГИН.'),
     'status_failed': ('⚠️ Не удалось проверить срок', 'Срок временно не удалось проверить.'),
     'extend_choose': ('➕ Выбор срока продления', 'Покупатель отправил !продлить без указания числа часов.'),
     'extend_offer': ('💳 Ссылка на оплату продления', 'После создания персонального лота на продление.'),
@@ -6838,7 +7212,7 @@ def _redacted_logs():
         if token:
             text = text.replace(token, '[API KEY скрыт]')
     text = re.sub(r'(?i)(Bearer\s+)\S+', r'\1[скрыто]', text)
-    text = re.sub(r'''(?i)((?:api[_-]?key|steam_password|password|пароль|steam_login|login|логин)["']?\s*[:=]\s*["']?)[^\s,"'<>]+''', r'\1[скрыто]', text)
+    text = re.sub('(?i)((?:api[_-]?key|steam_password|password|пароль|steam_login|login|логин)["\']?\\s*[:=]\\s*["\']?)[^\\s,"\'<>]+', r'\1[скрыто]', text)
     return text
 
 def _send_document_bytes(bot, chat_id, name, content, caption):
@@ -7176,7 +7550,31 @@ def _handle_fsm(message, cardinal):
                 _tg_delete(bot, chat_id, getattr(message, 'message_id', getattr(message, 'id', None)))
                 return _fsm_prompt_edit(bot, chat_id, state, '⚠️ <b>Введите срок аренды числом.</b>\n\nНапример: <code>1</code>, <code>24</code> или <code>168</code> часов.')
             cfg = _get_cfg(chat_id)
-            price_data = _api_calculate_price(_provider_cfg(cfg, _provider_id(state)), state['product_id'], hours)
+            pcfg = _provider_cfg(cfg, _provider_id(state))
+            try:
+                prod_check = _find_product(_api_products(pcfg), state['product_id'])
+                min_h = _product_min_hours(prod_check)
+                if min_h > 0 and hours < min_h:
+                    _tg_delete(bot, chat_id, getattr(message, 'message_id', getattr(message, 'id', None)))
+                    return _fsm_prompt_edit(
+                        bot, chat_id, state,
+                        f'⚠️ <b>Минимальный срок для этого товара — {min_h} ч.</b>\n\n'
+                        f'Введите срок аренды от <code>{min_h}</code> ч.'
+                    )
+            except Exception:
+                pass
+            try:
+                price_data = _api_calculate_price(pcfg, state['product_id'], hours)
+            except SteamSMMError as e:
+                min_h = _extract_min_hours_from_error(e)
+                if min_h:
+                    _tg_delete(bot, chat_id, getattr(message, 'message_id', getattr(message, 'id', None)))
+                    return _fsm_prompt_edit(
+                        bot, chat_id, state,
+                        f'⚠️ <b>Минимальный срок для этого товара — {min_h} ч.</b>\n\n'
+                        f'Введите срок аренды от <code>{min_h}</code> ч.'
+                    )
+                raise
             api_cost = _price_total(price_data)
             if api_cost is None:
                 _tg_delete(bot, chat_id, getattr(message, 'message_id', getattr(message, 'id', None)))
@@ -7938,18 +8336,18 @@ def _payment_log_once(order_id, status, message, level='warning', interval=300):
 def _mark_refunded_order(order_id, status):
     if status not in _PAYMENT_TERMINAL_STATUSES:
         return
-    rec = _rental_get(order_id)
-    if not rec:
-        return
-    if rec.get('payment_blocked') and (rec.get('rental_id') or rec.get('status') == 'refunded'):
-        return
-    rec['payment_blocked'] = True
-    rec['payment_status'] = status
-    if not rec.get('rental_id'):
-
-        rec['status'] = 'refunded'
-        rec['next_retry_ts'] = 0
-    _rental_save(rec)
+    base_oid = _base_order_id(order_id)
+    for rec in _rental_list(active_only=False):
+        if _base_order_id(rec.get('order_id')) != base_oid:
+            continue
+        if rec.get('payment_blocked') and (rec.get('rental_id') or rec.get('status') == 'refunded'):
+            continue
+        rec['payment_blocked'] = True
+        rec['payment_status'] = status
+        if not rec.get('rental_id'):
+            rec['status'] = 'refunded'
+            rec['next_retry_ts'] = 0
+        _rental_save(rec)
 
 def _paid_status_verified(order):
     return _payment_status_name(order) in {'PAID', 'CLOSED', '0', '1'}
@@ -7958,7 +8356,7 @@ def _verified_paid_order_status(cardinal, oid, expected_buyer='', *, cache_ttl=0
     account = getattr(cardinal, 'account', None)
     if account is None or not callable(getattr(account, 'get_order', None)):
         return None, 'no_account'
-    clean_oid = str(oid).lstrip('#')
+    clean_oid = _base_order_id(oid)
     if cache_ttl > 0 and clean_oid:
         with _VERIFIED_ORDER_CACHE_LOCK:
             cached = _VERIFIED_ORDER_CACHE.get(clean_oid)
@@ -8128,7 +8526,6 @@ def _dispatch_paid_order(cardinal, event, order, oid, chat_id=None, source='even
         return False
     buyer_username = str(_order_field(full_order, 'buyer_username') or '').strip()
     buyer_id = str(_order_field(full_order, 'buyer_id') or '').strip()
-    # Immediately bind numeric chat_id from paid_message to existing rental record if present
     existing = _rental_get(oid)
     if existing:
         if chat_id not in (None, ''):
@@ -8136,12 +8533,12 @@ def _dispatch_paid_order(cardinal, event, order, oid, chat_id=None, source='even
         if target_chat not in (None, ''):
             _remember_rental_contact(oid, target_chat, buyer_username, buyer_id)
 
-    authoritative_ids = set(_order_lot_ids(full_order)) | _candidate_ids_from_html(full_order)
-    authoritative_text = ' | '.join(_order_text_candidates(full_order))
+    authoritative_ids = set(_order_lot_ids(full_order, event)) | _candidate_ids_from_html(full_order, event)
+    authoritative_text = ' | '.join(_order_text_candidates(full_order, event))
     route = _extension_purchase_get(oid)
     if route and route.get('route') == 'extension':
         ext_rec = _extension_records().get(str(route.get('extension_lot_id') or ''))
-        if isinstance(ext_rec, dict) and _paid_extension_match(full_order, ext_rec):
+        if isinstance(ext_rec, dict) and _paid_extension_match(full_order, ext_rec, event=event):
             if route.get('status') in {'claimed', 'processing', 'retry'}:
                 _schedule(f'extension-order:{oid}', _process_extension_order,
                           cardinal, event, ext_rec, oid, target_chat)
@@ -8149,8 +8546,8 @@ def _dispatch_paid_order(cardinal, event, order, oid, chat_id=None, source='even
         logger.warning('Заказ #%s · маршрут продления не совпадает с оплаченным лотом.', oid)
         return False
 
-    ext = _extension_by_event(full_order, None)
-    if ext and _paid_extension_match(full_order, ext):
+    ext = _extension_by_event(full_order, event, extra_text=extra_text)
+    if ext and _paid_extension_match(full_order, ext, event=event):
         _extension_purchase_mark(oid, ext, status='claimed',
                                  detected_source=source, detected_chat_id=str(target_chat))
         logger.info('Заказ #%s · подтверждён LOT продления %s', oid, ext.get('lot_id'))
@@ -8163,68 +8560,102 @@ def _dispatch_paid_order(cardinal, event, order, oid, chat_id=None, source='even
     trusted_purchase = (_event_text(event) if source == 'paid_message' and _system_purchase_message(event)
                         and (m := _PAID_ORDER_RE.search(_event_text(event)))
                         and m.group(1).upper() == str(oid).upper() else '')
-    lot = _lot_by_event(cfg, full_order, event if trusted_purchase else None,
+    lot = _lot_by_event(cfg, full_order, event,
                         cardinal=cardinal, extra_text=trusted_purchase)
-    if lot is None or not _paid_rental_lot_match(cardinal, full_order, lot, trusted_purchase):
+    if lot is None or not _paid_rental_lot_match(
+            cardinal, full_order, lot, trusted_purchase, event=event):
         logger.info('Заказ #%s · настроенный Rental LOT не подтверждён из заказа FunPay · ids=%s · text=%s',
                     oid, sorted(authoritative_ids), _compact_error(authoritative_text, 180))
         return False
-    existing = _rental_get(oid)
-    if existing and existing.get('rental_id'):
-        _remember_rental_contact(oid, target_chat, buyer_username, buyer_id)
-        if chat_id not in (None, ''):
-            _remember_rental_contact(oid, chat_id, buyer_username, buyer_id)
-        if existing.get('status') in {'active', 'completed'} and not existing.get('credentials_delivered'):
-            _schedule(f'credentials:{oid}', _credentials_delivery_worker, cardinal, oid)
+    qty = _order_quantity(full_order, event, trusted_purchase)
+    unit_keys = [_order_unit_key(oid, i) for i in range(1, qty + 1)]
+    all_created = True
+    for ukey in unit_keys:
+        ex_u = _rental_get(ukey)
+        if ex_u and (
+            ex_u.get('no_stock_stopped')
+            or ex_u.get('payment_blocked')
+            or str(ex_u.get('status') or '').lower() in {'failed', 'refunded'}
+        ):
+            continue
+        if ex_u and ex_u.get('rental_id'):
+            if _as_int(ex_u.get('lot_id'), 0) != _as_int(lot.get('lot_id'), 0):
+                logger.error('Заказ #%s · повторная обработка заблокирована: сохранённая аренда привязана к другому LOT.', ukey)
+                return False
+            _remember_rental_contact(ukey, target_chat, buyer_username, buyer_id)
+            if chat_id not in (None, ''):
+                _remember_rental_contact(ukey, chat_id, buyer_username, buyer_id)
+            if (ex_u.get('status') in {'active', 'completed'}
+                    and not ex_u.get('credentials_delivered')
+                    and not _job_running(f'rent-order:{oid}')
+                    and not _job_running(f'rent-order:{ukey}')):
+                _schedule(f'credentials:{ukey}', _credentials_delivery_worker, cardinal, ukey)
+        else:
+            all_created = False
+    if all_created:
         return True
 
     stock = lot.get('last_stock')
     _notify_admin(
-        f'🛒 <b>Новый Rental-заказ</b>\nЗаказ: <code>{_h(oid)}</code>\n'
+        f'🛒 <b>Новый Rental-заказ</b>\nЗаказ: <code>{_h(oid)}</code>'
+        + (f' (<b>{qty} шт.</b>)' if qty > 1 else '') + '\n'
         f'LOT: <code>{lot["lot_id"]}</code>\nИгра: <b>{_h(lot.get("product_name"))}</b>\n'
         f'Срок: <b>{_format_duration(lot.get("duration_hours") or 0)}</b>\n'
         f'В наличии: <b>{stock if isinstance(stock, int) and stock >= 0 else "—"}</b>',
         cfg=cfg, kind='order'
     )
-    logger.info('Заказ #%s · оплаченный LOT %s подтверждён · %s · chat=%s', oid, lot['lot_id'], source, target_chat)
+    logger.info('Заказ #%s · оплаченный LOT %s подтверждён · qty=%s · %s · chat=%s', oid, lot['lot_id'], qty, source, target_chat)
     _schedule(f'rent-order:{oid}', _process_rental_order, cardinal, event, lot, cfg, oid, target_chat, buyer_username)
     return True
 
-def _paid_rental_lot_match(cardinal, order, lot, trusted_purchase_text=''):
+def _paid_rental_lot_match(cardinal, order, lot, trusted_purchase_text='', event=None):
     lot_id = _as_int((lot or {}).get('lot_id'), 0, 1)
     if not lot_id:
         return False
-    ids = set(_order_lot_ids(order)) | _candidate_ids_from_html(order)
+    ids = set(_order_lot_ids(order, event)) | _candidate_ids_from_html(order, event)
     if ids:
         return lot_id in ids
     product = _normalize_order_text((lot or {}).get('product_name'))
     trusted_text = _normalize_order_text(trusted_purchase_text)
-    texts = ' | '.join(_normalize_order_text(x) for x in _order_text_candidates(order))
+    texts = ' | '.join(_normalize_order_text(x) for x in _order_text_candidates(order, event))
     combined = (texts + ' ' + trusted_text).strip()
+    if not _lot_compatible_with_order(cardinal, lot, order, combined, allow_fetch=True):
+        logger.info('LOT %s отклонён: несовместимая подкатегория или чужой тип товара.', lot_id)
+        return False
     product_in_text = bool(product and len(product) >= 3 and product in combined)
+    title_matched, has_lot_texts = _lot_title_matches_order(cardinal, lot, combined, allow_fetch=True)
     summary_in_text = False
-    if not product_in_text and cardinal is not None:
+    if cardinal is not None:
         for summary in _funpay_lot_summaries(cardinal, lot_id, allow_fetch=True):
             norm_sum = _normalize_order_text(summary)
             if norm_sum and len(norm_sum) >= 6 and norm_sum in combined:
                 summary_in_text = True
                 break
-    if not product_in_text and not summary_in_text:
+    if not product_in_text and not summary_in_text and not title_matched:
         return False
-    prices = _order_price_candidates(order)
-    actual = _cached_or_saved_lot_price(cardinal, lot, allow_fetch=True)
-    if actual and any(abs(float(actual) - p) <= 0.02 for p in prices):
-        return True
-    if not trusted_text:
+    if has_lot_texts and not title_matched and not summary_in_text:
+        logger.info('LOT %s отклонён: название оплаченного заказа не совпадает с названием настроенного LOT.', lot_id)
         return False
     if product_in_text and _has_unmanaged_product_collision(cardinal, lot, product):
+        logger.warning('LOT %s: найден другой лот с тем же товаром; нужен точный lot_id заказа.', lot_id)
+        return False
+    prices = _order_price_candidates(order)
+    order_qty = _order_quantity(order, event, trusted_purchase_text)
+    actual = _cached_or_saved_lot_price(cardinal, lot, allow_fetch=True)
+    if actual:
+        unit_prices = set(prices)
+        if order_qty > 1:
+            unit_prices.update(round(p / order_qty, 2) for p in prices)
+        if any(abs(float(actual) - p) <= 0.02 for p in unit_prices):
+            return True
+    if not trusted_text:
         return False
 
     offer_texts = _funpay_lot_text(cardinal, lot_id) if cardinal is not None else []
     titles = [_normalize_order_text(x) for x in offer_texts]
     min_len = 6 if summary_in_text else 15
     titles = [x for x in titles if len(x) >= min_len and x != product and x in trusted_text]
-    if not titles:
+    if not titles and not title_matched:
         return False
     owner_cfg = _owner_cfg()
     for other in (owner_cfg.get('lots') or []):
@@ -8238,15 +8669,15 @@ def _paid_rental_lot_match(cardinal, order, lot, trusted_purchase_text=''):
     logger.info('LOT %s подтверждён по точному названию из системной покупки (цена могла измениться).', lot_id)
     return True
 
-def _paid_extension_match(order, ext):
-    ids = set(_order_lot_ids(order)) | _candidate_ids_from_html(order)
+def _paid_extension_match(order, ext, event=None):
+    ids = set(_order_lot_ids(order, event)) | _candidate_ids_from_html(order, event)
     lid = _as_int((ext or {}).get('lot_id'), 0, 1)
     if lid and lid in ids:
         return True
     if ids:
         return False
     marker = str((ext or {}).get('marker') or '').casefold().strip()
-    return bool(marker and any(marker in text.casefold() for text in _order_text_candidates(order)))
+    return bool(marker and any(marker in text.casefold() for text in _order_text_candidates(order, event)))
 
 def _seen_message_add(key):
     with _SEEN_MESSAGES_LOCK:
@@ -8276,6 +8707,58 @@ def _submit_buyer_command(cardinal, event):
     except Exception as exc:
         logger.exception('buyer_command submit error: %s', exc)
 
+def _manual_retry_paid_order(cardinal, event, target):
+    try:
+        parts = str(target or '').rsplit('_', 1)
+        if len(parts) != 2:
+            _safe_send(cardinal, _event_chat_id(event),
+                       f'Формат: {RENT_RETRY_CMD}_НОМЕР_ЗАКАЗА_ID_ЛОТА')
+            return False
+        order_id, lot_text = parts
+        order_id = order_id.strip().lstrip('#')
+        if not re.fullmatch(r'[A-Za-z0-9_-]{2,64}', order_id) or not lot_text.isdigit():
+            _safe_send(cardinal, _event_chat_id(event),
+                       f'Формат: {RENT_RETRY_CMD}_НОМЕР_ЗАКАЗА_ID_ЛОТА')
+            return False
+        lot_id = _as_int(lot_text, 0, 1)
+        chat_id = _event_chat_id(event)
+        cfg = _owner_cfg(chat_id)
+        if not cfg.get('plugin_enabled', True) or not _has_provider_keys(cfg):
+            _safe_send(cardinal, chat_id, 'Rental Steam Service выключен или не настроен.')
+            return False
+        if _lot_cfg_by_id(cfg, lot_id) is None:
+            _safe_send(cardinal, chat_id, f'LOT {lot_id} не найден среди настроенных лотов Rental Steam Service.')
+            return False
+
+        chat_name = _event_chat_name(event)
+        retry_event = {
+            'lot_id': lot_id,
+            'chat_id': chat_id,
+            'chat_name': chat_name,
+            'chat': {'id': chat_id, 'name': chat_name},
+            'message': {
+                'author_id': '0', 'chat_id': chat_id, 'chat_name': chat_name,
+                'type': 'CHAT_MESSAGE', 'text': ''
+            },
+        }
+        accepted = _dispatch_paid_order(
+            cardinal, retry_event, None, order_id,
+            chat_id=chat_id, source='paid_message'
+        )
+        if accepted:
+            _safe_send(cardinal, chat_id,
+                       f'🔄 Повторная обработка заказа #{order_id} запущена для LOT {lot_id}. '
+                       'Дождитесь сообщения с результатом выдачи.')
+            logger.info('Ручной повтор заказа #%s запущен продавцом · LOT %s · chat=%s', order_id, lot_id, chat_id)
+            return True
+        _safe_send(cardinal, chat_id,
+                   f'⚠️ Не удалось подтвердить заказ #{order_id}. Проверьте оплату и принадлежность заказа этому чату.')
+        return False
+    except Exception as exc:
+        logger.exception('Ручной повтор оплаченного заказа завершился ошибкой: %s', exc)
+        _safe_send(cardinal, _event_chat_id(event), '⚠️ Не удалось повторить выдачу. Подробности записаны в log.txt.')
+        return False
+
 def new_order_handler(cardinal, event):
     try:
         order = _order_field(event, 'order')
@@ -8302,6 +8785,10 @@ def new_message_handler(cardinal, event):
         if msg_id is not None and not _seen_message_add(('m', str(msg_id))):
             return
         text = _event_text(event)
+        retry_target = _parse_command_target(text, (RENT_RETRY_CMD,))
+        if retry_target is not None and _is_seller_message(cardinal, event):
+            _manual_retry_paid_order(cardinal, event, retry_target)
+            return
         match = _PAID_ORDER_RE.search(text) if _system_purchase_message(event) else None
         if match:
             oid = match.group(1).strip()
